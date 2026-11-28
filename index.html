@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masonry NDT // Brick QC Inspector (IS 1077 &amp; ASTM C67)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="js/vision.js"></script>
+  <script defer src="js/acoustic.js"></script>
+  <script defer src="js/fusion.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Calibration & Quick Preset Header -->
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="brand-badge">NDT // QC-03</div>
+        <div>
+          <h1>Brick Structural QC Inspector</h1>
+          <p class="subtitle">Reference-Calibrated CV &bull; Acoustic Ring-Test DSP &bull; IS 1077 / ASTM C67 Engine</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="baseline-pill" id="baseline-status-pill" title="Active Class 1 Reference Baseline">
+          <span class="dot dot-ok"></span>
+          <span>Baseline: <strong id="baseline-source-label">Class 1 Synthetic Std</strong></span>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btn-open-baseline" type="button">Calibrate Baseline</button>
+      </div>
+    </header>
+
+    <!-- Quick Full-Pipeline Presets -->
+    <section class="preset-strip" aria-label="Quick Inspection Scenarios">
+      <span class="strip-label">Quick Demo Scenarios:</span>
+      <div class="preset-buttons">
+        <button class="btn btn-chip" data-scenario="class1" type="button">
+          <span class="chip-dot ok"></span> Class 1 Sound Unit
+        </button>
+        <button class="btn btn-chip" data-scenario="lighting" type="button">
+          <span class="chip-dot ok"></span> Uneven Lighting (Norm Test)
+        </button>
+        <button class="btn btn-chip" data-scenario="surface_crack" type="button">
+          <span class="chip-dot warn"></span> Hairline Surface Crack
+        </button>
+        <button class="btn btn-chip" data-scenario="hidden_crack" type="button">
+          <span class="chip-dot danger"></span> Hidden Internal Crack
+        </button>
+        <button class="btn btn-chip" data-scenario="spall_reject" type="button">
+          <span class="chip-dot danger"></span> Corner Spall &amp; Fracture
+        </button>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Sensors Grid (Module 01 & Module 02) -->
+    <main class="workspace-grid">
+      <!-- MODULE 01: COMPUTER VISION -->
+      <section class="module-card" aria-labelledby="mod1-title">
+        <div class="module-header">
+          <div>
+            <span class="module-tag">MODULE 01</span>
+            <h2 id="mod1-title">Reference-Calibrated Computer Vision</h2>
+          </div>
+          <div class="score-pill" id="cv-score-pill">
+            <span class="score-label">Visual Severity</span>
+            <span class="score-value" id="cv-severity-val">0</span>
+          </div>
+        </div>
+
+        <!-- CV Input Toolbar -->
+        <div class="control-row">
+          <div class="control-group">
+            <label for="cv-synthetic-select">Synthetic Test Brick</label>
+            <select id="cv-synthetic-select">
+              <option value="pristine">Class 1 Pristine</option>
+              <option value="lighting">Uneven Lighting (Good Brick)</option>
+              <option value="hairline">Hairline Surface Crack</option>
+              <option value="spall">Corner Spall &amp; Chip</option>
+              <option value="fracture">Severe Structural Fracture</option>
+              <option value="hidden_candidate">Surface Clean (Internal Test)</option>
+            </select>
+          </div>
+
+          <div class="control-actions">
+            <label class="btn btn-secondary btn-sm file-btn" for="cv-file-input">
+              Upload Image
+              <input id="cv-file-input" type="file" accept="image/*" hidden />
+            </label>
+            <button class="btn btn-secondary btn-sm" id="btn-webcam-toggle" type="button">Webcam Capture</button>
+          </div>
+        </div>
+
+        <!-- Webcam Live Strip (hidden unless active) -->
+        <div class="webcam-panel hidden" id="webcam-panel">
+          <video id="webcam-video" autoplay playsinline muted></video>
+          <div class="webcam-actions">
+            <button class="btn btn-primary btn-sm" id="btn-webcam-snap-test" type="button">Capture as Test Brick</button>
+            <button class="btn btn-secondary btn-sm" id="btn-webcam-snap-ref" type="button">Set as Class 1 Baseline</button>
+            <button class="btn btn-ghost btn-sm" id="btn-webcam-close" type="button">Close Camera</button>
+          </div>
+          <p class="hint-text" id="webcam-status">Align brick within frame under steady illumination.</p>
+        </div>
+
+        <!-- View Mode Tabs + Reference Pip -->
+        <div class="view-toolbar">
+          <div class="segmented-tabs" role="tablist" aria-label="Vision Output Views">
+            <button class="seg-tab active" data-view="boxes" role="tab" aria-selected="true" type="button">Boxes + Cracks</button>
+            <button class="seg-tab" data-view="heatmap" role="tab" aria-selected="false" type="button">Diff Heatmap</button>
+            <button class="seg-tab" data-view="raw" role="tab" aria-selected="false" type="button">Raw Test</button>
+          </div>
+          <label class="toggle-inline">
+            <input type="checkbox" id="chk-show-ref" checked />
+            <span>Show Ref Baseline</span>
+          </label>
+        </div>
+
+        <!-- Vision Canvas Stage -->
+        <div class="canvas-stage">
+          <canvas id="cv-main-canvas" width="640" height="400"></canvas>
+          <div class="ref-pip" id="ref-pip-box">
+            <span class="pip-label">CLASS 1 REF</span>
+            <canvas id="cv-ref-canvas" width="160" height="100"></canvas>
+          </div>
+          <div class="heatmap-legend hidden" id="heatmap-legend">
+            <span>0.0</span>
+            <div class="legend-bar"></div>
+            <span>&Delta; Max</span>
+          </div>
+        </div>
+
+        <!-- CV Telemetry Metrics -->
+        <div class="metrics-grid metrics-4">
+          <div class="metric-tile">
+            <span class="m-label">Flaw Components</span>
+            <span class="m-value" id="cv-box-count">0</span>
+          </div>
+          <div class="metric-tile">
+            <span class="m-label">Anomalous Area</span>
+            <span class="m-value" id="cv-area-pct">0.0%</span>
+          </div>
+          <div class="metric-tile">
+            <span class="m-label">Sobel Edge &Delta;</span>
+            <span class="m-value" id="cv-edge-delta">0.0</span>
+          </div>
+          <div class="metric-tile">
+            <span class="m-label">Lighting Norm (&Delta;&mu;)</span>
+            <span class="m-value" id="cv-light-delta">+0.0</span>
+          </div>
+        </div>
+
+        <!-- Detected Bounding Boxes List -->
+        <div class="subpanel">
+          <div class="subpanel-head">
+            <span>Connected-Component Detections</span>
+            <span class="mono-dim" id="cv-source-tag">Source: Synthetic</span>
+          </div>
+          <div class="bbox-list" id="cv-bbox-list">
+            <div class="empty-inline">No structural anomalies exceeding threshold.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MODULE 02: ACOUSTIC DSP -->
+      <section class="module-card" aria-labelledby="mod2-title">
+        <div class="module-header">
+          <div>
+            <span class="module-tag">MODULE 02</span>
+            <h2 id="mod2-title">Acoustic &ldquo;Ring Test&rdquo; DSP</h2>
+          </div>
+          <div class="score-pill" id="ac-score-pill">
+            <span class="score-label">Acoustic Severity</span>
+            <span class="score-value" id="ac-severity-val">0</span>
+          </div>
+        </div>
+
+        <!-- Synthetic Profiles & Live Mic Controls -->
+        <div class="control-row acoustic-controls">
+          <div class="control-group">
+            <span class="field-label">Synthesized Impact Profiles (Play + Analyze)</span>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm active-profile" data-acoustic="crisp" type="button">Crisp Ring</button>
+              <button class="btn btn-secondary btn-sm" data-acoustic="damped" type="button">Damped Ring</button>
+              <button class="btn btn-secondary btn-sm" data-acoustic="thud" type="button">Dull Thud</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="field-label">Live Microphone (2.0s Capture)</span>
+            <div class="btn-group">
+              <button class="btn btn-primary btn-sm" id="btn-mic-capture" type="button">Capture 2s Tap</button>
+              <button class="btn btn-ghost btn-sm" id="btn-mic-clear" type="button">Reset Taps</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3-Tap Averaging & Mic Status Strip -->
+        <div class="tap-strip">
+          <div class="tap-slots" id="tap-slots">
+            <span class="tap-slot" data-slot="0">Tap 1: &mdash;</span>
+            <span class="tap-slot" data-slot="1">Tap 2: &mdash;</span>
+            <span class="tap-slot" data-slot="2">Tap 3: &mdash;</span>
+          </div>
+          <label class="toggle-inline" title="Average spectrum and decay across up to 3 captured taps">
+            <input type="checkbox" id="chk-3tap-avg" checked />
+            <span>3-Tap Averaging</span>
+          </label>
+        </div>
+
+        <div class="mic-progress-wrap hidden" id="mic-progress-wrap">
+          <div class="mic-progress-bar" id="mic-progress-bar"></div>
+          <span class="mic-progress-text" id="mic-progress-text">Listening... Strike brick now (2.0s)</span>
+        </div>
+
+        <!-- Acoustic Plots -->
+        <div class="acoustic-plots">
+          <div class="plot-box">
+            <div class="plot-header">
+              <span>Time-Domain Waveform &amp; Ring-Down Envelope</span>
+              <span class="mono-dim" id="ac-profile-tag">Profile: Crisp Ring</span>
+            </div>
+            <canvas id="ac-wave-canvas" width="600" height="145"></canvas>
+          </div>
+
+          <div class="plot-box">
+            <div class="plot-header">
+              <span>FFT Magnitude Spectrum (80 Hz &ndash; 6 kHz)</span>
+              <span class="mono-dim">Split: 1200 Hz (Low / High)</span>
+            </div>
+            <canvas id="ac-fft-canvas" width="600" height="155"></canvas>
+          </div>
+        </div>
+
+        <!-- Acoustic DSP Telemetry -->
+        <div class="metrics-grid metrics-4">
+          <div class="metric-tile">
+            <span class="m-label">Spectral Centroid</span>
+            <span class="m-value" id="ac-centroid">0 Hz</span>
+          </div>
+          <div class="metric-tile">
+            <span class="m-label">Decay Time (-20 dB)</span>
+            <span class="m-value" id="ac-decay">0 ms</span>
+          </div>
+          <div class="metric-tile">
+            <span class="m-label">Hi/Lo Energy Ratio</span>
+            <span class="m-value" id="ac-hilo">0.00</span>
+          </div>
+          <div class="metric-tile" id="ac-snr-tile">
+            <span class="m-label">SNR Validation</span>
+            <span class="m-value" id="ac-snr">0.0 dB</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- MODULE 03: COMBINED SEVERITY & IS 1077 / ASTM C67 ENGINE -->
+    <section class="module-card fusion-card" aria-labelledby="mod3-title">
+      <div class="module-header">
+        <div>
+          <span class="module-tag">MODULE 03</span>
+          <h2 id="mod3-title">Combined Severity &amp; IS 1077 / ASTM C67 Decision Engine</h2>
+        </div>
+        <div class="classification-badge class-1" id="fusion-class-badge">CLASS 1 &bull; PASS</div>
+      </div>
+
+      <div class="fusion-grid">
+        <!-- Weighting & Override Controls -->
+        <div class="fusion-controls">
+          <div class="weight-header">
+            <span>Fusion Weighting</span>
+            <span class="mono-dim">
+              Visual <strong id="lbl-weight-vis">50%</strong> / Acoustic <strong id="lbl-weight-aco">50%</strong>
+            </span>
+          </div>
+          <input id="slider-fusion-weight" type="range" min="0" max="100" value="50" step="5" />
+          <div class="weight-scale">
+            <span>100% Acoustic</span>
+            <span>50 / 50 Balanced</span>
+            <span>100% Visual</span>
+          </div>
+
+          <label class="toggle-inline override-toggle">
+            <input type="checkbox" id="chk-critical-override" checked />
+            <span>Enable Critical-Flaw Overrides (IS 1077 / ASTM C67 hard limits)</span>
+          </label>
+
+          <div class="override-trace" id="fusion-override-trace">
+            No critical-flaw override triggered.
+          </div>
+        </div>
+
+        <!-- Combined Severity Gauge & Breakdown -->
+        <div class="fusion-gauge-panel">
+          <div class="gauge-top">
+            <div>
+              <span class="m-label">Combined Severity Score (0&ndash;100)</span>
+              <div class="big-score" id="fusion-combined-score">8.4</div>
+            </div>
+            <div class="standard-notes">
+              <div id="std-is1077"><strong>IS 1077:</strong> Meets Class 1 soundness &amp; clear metallic ring</div>
+              <div id="std-astm"><strong>ASTM C67:</strong> Passes SW/MW structural &amp; crack limits</div>
+            </div>
+          </div>
+
+          <div class="severity-bar-wrap" aria-label="Combined severity scale">
+            <div class="severity-zones">
+              <span class="zone z1" style="width: 30%">Class 1 (0&ndash;30)</span>
+              <span class="zone z2" style="width: 32%">Class 2 (31&ndash;62)</span>
+              <span class="zone z3" style="width: 38%">Reject (63&ndash;100)</span>
+            </div>
+            <div class="severity-track">
+              <div class="severity-fill" id="fusion-bar-fill" style="width: 8.4%"></div>
+              <div class="severity-marker" id="fusion-bar-marker" style="left: 8.4%"></div>
+            </div>
+          </div>
+
+          <!-- Root-Cause Diagnostics Banner -->
+          <div class="diagnostic-banner diag-ok" id="fusion-diagnostic-banner">
+            <div class="diag-title" id="fusion-diag-title">Root-Cause Analysis: Sound Structural Unit</div>
+            <div class="diag-desc" id="fusion-diag-desc">
+              Surface geometry matches Class 1 baseline and acoustic ring-down shows high-Q vitrified resonance.
+            </div>
+          </div>
+        </div>
+
+        <!-- Log to Batch Action -->
+        <div class="log-action-panel">
+          <div class="control-group">
+            <label for="input-brick-id">Brick / Sample ID</label>
+            <input id="input-brick-id" type="text" value="BRK-001" maxlength="24" />
+          </div>
+          <div class="control-group">
+            <label for="input-batch-lot">Kiln / Batch Lot</label>
+            <input id="input-batch-lot" type="text" value="LOT-2026-A" maxlength="24" />
+          </div>
+          <button class="btn btn-primary btn-log" id="btn-log-brick" type="button">
+            + Log Unit to Batch Ledger
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- BATCH LEDGER & CSV EXPORT -->
+    <section class="module-card ledger-card" aria-labelledby="ledger-title">
+      <div class="module-header">
+        <div>
+          <span class="module-tag">AUDIT LEDGER</span>
+          <h2 id="ledger-title">Batch Inspection Ledger &amp; CSV Export</h2>
+        </div>
+        <div class="ledger-actions">
+          <button class="btn btn-ghost btn-sm" id="btn-seed-batch" type="button">Load Demo Batch</button>
+          <button class="btn btn-ghost btn-sm" id="btn-clear-ledger" type="button">Clear Ledger</button>
+          <button class="btn btn-primary btn-sm" id="btn-export-csv" type="button">Export CSV Audit Report</button>
+        </div>
+      </div>
+
+      <!-- Batch KPIs -->
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <span class="m-label">Total Tested</span>
+          <span class="kpi-val" id="kpi-total">0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="m-label">Pass Rate (Class 1 + 2)</span>
+          <span class="kpi-val" id="kpi-pass-rate">0.0%</span>
+          <span class="kpi-sub" id="kpi-class-split">C1: 0 &bull; C2: 0 &bull; Reject: 0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="m-label">Average Severity</span>
+          <span class="kpi-val" id="kpi-avg-severity">0.0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="m-label">Hidden Internal Cracks</span>
+          <span class="kpi-val" id="kpi-hidden-cracks">0</span>
+        </div>
+      </div>
+
+      <!-- Ledger Table -->
+      <div class="table-wrap">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Brick ID</th>
+              <th>Lot</th>
+              <th>Timestamp</th>
+              <th>Visual / Acoustic Source</th>
+              <th>Vis</th>
+              <th>Aco</th>
+              <th>Combined</th>
+              <th>Classification</th>
+              <th>Root-Cause Diagnosis</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="ledger-tbody">
+            <tr class="empty-row">
+              <td colspan="10">No bricks logged yet. Inspect a unit above and click &ldquo;Log Unit to Batch Ledger&rdquo; or load the demo batch.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Baseline Calibration Modal -->
+    <div class="modal-backdrop hidden" id="baseline-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modal-title">Class 1 Reference Baseline Calibration</h3>
+          <button class="btn btn-ghost btn-sm" id="btn-close-baseline" type="button">&times;</button>
+        </div>
+        <p class="hint-text">
+          All Module 01 visual inspections normalize lighting (mean/std) and compute Sobel edge &amp; structural deviations against this Class 1 Reference Baseline.
+        </p>
+        <div class="modal-preview">
+          <canvas id="modal-ref-preview" width="320" height="200"></canvas>
+        </div>
+        <div class="modal-actions">
+          <label class="btn btn-secondary btn-sm file-btn" for="ref-file-input">
+            Upload Reference Image
+            <input id="ref-file-input" type="file" accept="image/*" hidden />
+          </label>
+          <button class="btn btn-secondary btn-sm" id="btn-ref-from-webcam" type="button">Capture from Webcam</button>
+          <button class="btn btn-primary btn-sm" id="btn-ref-reset" type="button">Reset Class 1 Synthetic</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
