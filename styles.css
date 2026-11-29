@@ -360,6 +360,7 @@ select:focus, input[type="text"]:focus {
 
 .segmented-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -468,8 +469,12 @@ select:focus, input[type="text"]:focus {
 .metrics-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+.metrics-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 @media (max-width: 640px) {
   .metrics-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics-3 { grid-template-columns: 1fr; }
 }
 
 .metric-tile {
@@ -495,6 +500,45 @@ select:focus, input[type="text"]:focus {
 
 .metric-tile.tile-warn { border-color: var(--warn); background: var(--warn-soft); }
 .metric-tile.tile-ok { border-color: rgba(46, 160, 67, 0.45); }
+.metric-tile.tile-danger { border-color: var(--danger); background: var(--danger-soft); }
+
+.eff-calc-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.eff-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eff-input-wrap label {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.eff-input-wrap input[type="number"] {
+  width: 78px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.eff-grade-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 
 .subpanel {
   background: var(--surface-2);

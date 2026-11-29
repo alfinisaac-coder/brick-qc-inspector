@@ -50,6 +50,9 @@
         <button class="btn btn-chip" data-scenario="spall_reject" type="button">
           <span class="chip-dot danger"></span> Corner Spall &amp; Fracture
         </button>
+        <button class="btn btn-chip" data-scenario="warped_efflorescence" type="button">
+          <span class="chip-dot danger"></span> Sim Warped + Efflorescence
+        </button>
       </div>
     </section>
 
@@ -79,6 +82,7 @@
               <option value="spall">Corner Spall &amp; Chip</option>
               <option value="fracture">Severe Structural Fracture</option>
               <option value="hidden_candidate">Surface Clean (Internal Test)</option>
+              <option value="warped_efflorescence">Sim Warped + Efflorescence</option>
             </select>
           </div>
 
@@ -107,6 +111,9 @@
           <div class="segmented-tabs" role="tablist" aria-label="Vision Output Views">
             <button class="seg-tab active" data-view="boxes" role="tab" aria-selected="true" type="button">Boxes + Cracks</button>
             <button class="seg-tab" data-view="heatmap" role="tab" aria-selected="false" type="button">Diff Heatmap</button>
+            <button class="seg-tab" data-view="warpage" role="tab" aria-selected="false" type="button">Warpage Curve</button>
+            <button class="seg-tab" data-view="salt" role="tab" aria-selected="false" type="button">Salt Mask</button>
+            <button class="seg-tab" data-view="firing" role="tab" aria-selected="false" type="button">Firing Zones</button>
             <button class="seg-tab" data-view="raw" role="tab" aria-selected="false" type="button">Raw Test</button>
           </div>
           <label class="toggle-inline">
@@ -146,6 +153,41 @@
           <div class="metric-tile">
             <span class="m-label">Lighting Norm (&Delta;&mu;)</span>
             <span class="m-value" id="cv-light-delta">+0.0</span>
+          </div>
+        </div>
+
+        <!-- IS 3495 / ASTM C67 Dimensional & Surface Metrology -->
+        <div class="metrics-grid metrics-3">
+          <div class="metric-tile" id="tile-warpage">
+            <span class="m-label">Warpage (230&times;110 mm)</span>
+            <span class="m-value" id="cv-warpage-val">0.00 mm &bull; Pass</span>
+          </div>
+          <div class="metric-tile" id="tile-salt">
+            <span class="m-label">Salt Coverage (IS 3495 Pt.3)</span>
+            <span class="m-value" id="cv-salt-val">0.0% &bull; Nil</span>
+          </div>
+          <div class="metric-tile" id="tile-firing">
+            <span class="m-label">Firing Uniformity (CIE &Delta;E)</span>
+            <span class="m-value" id="cv-firing-val">100% &bull; Uniform</span>
+          </div>
+        </div>
+
+        <!-- IS 3495 Part 3 Efflorescence Calculator (Auto-Synced) -->
+        <div class="subpanel eff-calc-panel">
+          <div class="subpanel-head">
+            <span>IS 3495 Part 3 Efflorescence Calculator</span>
+            <span class="mono-dim" id="eff-sync-status">Auto-synced from Salt Mask</span>
+          </div>
+          <div class="eff-calc-row">
+            <div class="eff-input-wrap">
+              <label for="eff-calc-pct">Salt Area (%)</label>
+              <input id="eff-calc-pct" type="number" min="0" max="100" step="0.1" value="0.0" />
+              <button class="btn btn-ghost btn-sm" id="btn-eff-sync" type="button">Sync CV</button>
+            </div>
+            <div class="eff-grade-box">
+              <span class="tbl-badge c1" id="eff-calc-badge">Nil (0%)</span>
+              <span class="mono-dim" id="eff-calc-rule">Nil: 0% &bull; Slight: &lt;10% &bull; Moderate: 10&ndash;50% &bull; Heavy: &gt;50%</span>
+            </div>
           </div>
         </div>
 

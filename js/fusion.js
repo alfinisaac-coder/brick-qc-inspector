@@ -11,6 +11,10 @@
 
     const vis = visionResult.metrics.visualSeverity;
     const aco = acousticResult.metrics.acousticSeverity;
+    const warp = visionResult.warpage || { maxBowMm: 0, status: 'Pass' };
+    const eff = visionResult.efflorescence || { coveragePct: 0, classification: 'Nil' };
+    const firing = visionResult.firing || { uniformityPct: 100, diagnosis: 'Uniformly Fired' };
+
     const wv = visualWeightPct / 100;
     const wa = 1 - wv;
 
@@ -26,6 +30,20 @@
       if (aco >= 75) {
         overrideReasons.push('Critical Acoustic Damping (Dull thud / loss of vitrified resonance)');
         finalScore = Math.max(finalScore, 76);
+      }
+      if (warp.maxBowMm > 3.5) {
+        overrideReasons.push(`Excessive Warpage ${warp.maxBowMm.toFixed(2)} mm > 3.5 mm (IS 3495 / ASTM C67 Reject)`);
+        finalScore = Math.max(finalScore, 74);
+      } else if (warp.maxBowMm > 2.0 && finalScore < 35) {
+        overrideReasons.push(`Warpage Warning ${warp.maxBowMm.toFixed(2)} mm (2.1\u20133.5 mm)`);
+        finalScore = Math.max(finalScore, 35);
+      }
+      if (eff.coveragePct > 50) {
+        overrideReasons.push(`Heavy Efflorescence ${eff.coveragePct.toFixed(1)}% > 50% (IS 3495 Part 3 Reject)`);
+        finalScore = Math.max(finalScore, 72);
+      } else if (eff.coveragePct >= 10 && finalScore < 36) {
+        overrideReasons.push(`Moderate Efflorescence ${eff.coveragePct.toFixed(1)}% (IS 3495 Part 3 Class 2)`);
+        finalScore = Math.max(finalScore, 36);
       }
       const hasSevereCrack = visionResult.boxes.some((b) => b.type === 'Crack' && b.severity >= 62);
       if (hasSevereCrack && finalScore < 65) {
@@ -66,6 +84,17 @@
       diagnosisDesc =
         `Visual face appears intact (Vis ${vis}), yet acoustic DSP detects severe damping (Aco ${aco}, fc=${acousticResult.metrics.spectralCentroidHz} Hz, decay=${acousticResult.metrics.decayMs} ms). Recommended: destructive core split check.`;
       diagnosisLevel = 'hidden';
+    } else if (warp.maxBowMm > 3.5 || eff.coveragePct >= 10) {
+      diagnosisKey = 'warpage_efflorescence';
+      diagnosisTitle =
+        warp.maxBowMm > 3.5 && eff.coveragePct >= 10
+          ? `Geometric Warpage (${warp.maxBowMm.toFixed(2)} mm) + ${eff.classification} Efflorescence (${eff.coveragePct.toFixed(1)}%)`
+          : warp.maxBowMm > 3.5
+          ? `Excessive Kiln Warpage (${warp.maxBowMm.toFixed(2)} mm)`
+          : `${eff.classification} Soluble Salt Efflorescence (${eff.coveragePct.toFixed(1)}%)`;
+      diagnosisDesc =
+        `IS 3495 flatness bow: ${warp.maxBowMm.toFixed(2)} mm (${warp.status}); IS 3495 Pt.3 salt coverage: ${eff.coveragePct.toFixed(1)}% (${eff.classification}); Kiln firing: ${firing.diagnosis} (${firing.uniformityPct.toFixed(1)}%).`;
+      diagnosisLevel = warp.maxBowMm > 3.5 || eff.coveragePct > 50 ? 'hidden' : 'warn';
     } else if (vis >= 50 && aco < 32) {
       diagnosisKey = 'surface_damage';
       diagnosisTitle = 'Localized Surface Crack / Edge Spall (Core Intact)';
@@ -138,6 +167,12 @@
         'Lighting Delta (dMu)',
         'Flaw Boxes',
         'Visual Severity',
+        'Max Warpage (mm)',
+        'Warpage Status',
+        'Efflorescence (%)',
+        'Efflorescence Class',
+        'Firing Uniformity (%)',
+        'Kiln Diagnosis',
         'Spectral Centroid (Hz)',
         'Decay Time (ms)',
         'Hi/Lo Energy Ratio',
@@ -163,6 +198,12 @@
           r.lightingDeltaMean,
           r.boxCount,
           r.visualSeverity,
+          r.maxBowMm ?? 0,
+          r.warpageStatus ?? 'Pass',
+          r.efflorescencePct ?? 0,
+          r.efflorescenceClass ?? 'Nil',
+          r.firingUniformityPct ?? 100,
+          r.kilnDiagnosis ?? 'Uniformly Fired',
           r.spectralCentroidHz,
           r.decayMs,
           r.hiLoRatio,

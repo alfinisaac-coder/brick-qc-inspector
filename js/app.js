@@ -36,6 +36,42 @@
     else pillEl.classList.add('sev-ok');
   }
 
+  function setMetricTileLevel(tileEl, level) {
+    tileEl.classList.remove('tile-ok', 'tile-warn', 'tile-danger');
+    if (level === 'danger') tileEl.classList.add('tile-danger');
+    else if (level === 'warn') tileEl.classList.add('tile-warn');
+    else tileEl.classList.add('tile-ok');
+  }
+
+  function classifyEfflorescencePct(pct) {
+    const val = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (val === 0) return { label: 'Nil (0%)', cls: 'c1' };
+    if (val < 10) return { label: 'Slight (<10%)', cls: 'c1' };
+    if (val <= 50) return { label: 'Moderate (10\u201350%)', cls: 'c2' };
+    return { label: 'Heavy (>50%)', cls: 'rej' };
+  }
+
+  function updateEfflorescenceCalculator(pct, isAutoSync) {
+    const clamped = Math.max(0, Math.min(100, Math.round((Number(pct) || 0) * 10) / 10));
+    $('eff-calc-pct').value = clamped.toFixed(1);
+    const grade = classifyEfflorescencePct(clamped);
+    const badge = $('eff-calc-badge');
+    badge.className = `tbl-badge ${grade.cls}`;
+    badge.textContent = grade.label;
+    $('eff-sync-status').textContent = isAutoSync
+      ? 'Auto-synced from Salt Mask'
+      : 'Manual override (click Sync CV to restore)';
+  }
+
+  function setActiveVisionView(viewMode) {
+    state.viewMode = viewMode;
+    document.querySelectorAll('.seg-tab').forEach((t) => {
+      const active = t.dataset.view === viewMode;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
   // =========================================================================
   // MODULE 01: COMPUTER VISION FLOW
   // =========================================================================
@@ -68,6 +104,20 @@
     $('cv-light-delta').textContent = `${sign}${m.lightingDeltaMean.toFixed(1)}`;
     $('cv-source-tag').textContent = `Source: ${state.visualSourceLabel}`;
     $('baseline-source-label').textContent = state.refSourceLabel;
+
+    // IS 3495 / ASTM C67 Warpage, Efflorescence & CIE L*a*b* Firing Uniformity
+    const w = res.warpage;
+    $('cv-warpage-val').textContent = `${w.maxBowMm.toFixed(2)} mm \u2022 ${w.status}`;
+    setMetricTileLevel($('tile-warpage'), w.level);
+
+    const eff = res.efflorescence;
+    $('cv-salt-val').textContent = `${eff.coveragePct.toFixed(1)}% \u2022 ${eff.classification}`;
+    setMetricTileLevel($('tile-salt'), eff.level);
+    updateEfflorescenceCalculator(eff.coveragePct, true);
+
+    const fir = res.firing;
+    $('cv-firing-val').textContent = `${fir.uniformityPct.toFixed(1)}% \u2022 ${fir.diagnosis}`;
+    setMetricTileLevel($('tile-firing'), fir.level);
 
     const listEl = $('cv-bbox-list');
     if (res.boxes.length === 0) {
@@ -351,6 +401,9 @@
     const batchLot = ($('input-batch-lot').value || '').trim() || 'LOT-2026-A';
 
     const vm = state.visionResult.metrics;
+    const w = state.visionResult.warpage;
+    const eff = state.visionResult.efflorescence;
+    const fir = state.visionResult.firing;
     const am = state.acousticResult.metrics;
     const fm = state.fusionResult;
 
@@ -364,6 +417,12 @@
       lightingDeltaMean: vm.lightingDeltaMean,
       boxCount: vm.boxCount,
       visualSeverity: vm.visualSeverity,
+      maxBowMm: w.maxBowMm,
+      warpageStatus: w.status,
+      efflorescencePct: eff.coveragePct,
+      efflorescenceClass: eff.classification,
+      firingUniformityPct: fir.uniformityPct,
+      kilnDiagnosis: fir.diagnosis,
       spectralCentroidHz: am.spectralCentroidHz,
       decayMs: am.decayMs,
       hiLoRatio: am.hiLoRatio,
@@ -392,7 +451,8 @@
       { id: 'BRK-102', vis: 'lighting', vLabel: 'Synthetic: Uneven Lighting', aco: 'crisp', aLabel: 'Profile: Crisp Ring' },
       { id: 'BRK-103', vis: 'hairline', vLabel: 'Synthetic: Hairline Surface Crack', aco: 'damped', aLabel: 'Profile: Damped Ring' },
       { id: 'BRK-104', vis: 'hidden_candidate', vLabel: 'Synthetic: Surface Clean', aco: 'thud', aLabel: 'Profile: Dull Thud' },
-      { id: 'BRK-105', vis: 'spall', vLabel: 'Synthetic: Corner Spall & Chip', aco: 'damped', aLabel: 'Profile: Damped Ring' }
+      { id: 'BRK-105', vis: 'spall', vLabel: 'Synthetic: Corner Spall & Chip', aco: 'damped', aLabel: 'Profile: Damped Ring' },
+      { id: 'BRK-106', vis: 'warped_efflorescence', vLabel: 'Synthetic: Sim Warped + Efflorescence', aco: 'damped', aLabel: 'Profile: Damped Ring' }
     ];
 
     const ref = state.refImg || window.BrickVision.generateSyntheticBrick('baseline');
@@ -417,6 +477,12 @@
         lightingDeltaMean: vRes.metrics.lightingDeltaMean,
         boxCount: vRes.metrics.boxCount,
         visualSeverity: vRes.metrics.visualSeverity,
+        maxBowMm: vRes.warpage.maxBowMm,
+        warpageStatus: vRes.warpage.status,
+        efflorescencePct: vRes.efflorescence.coveragePct,
+        efflorescenceClass: vRes.efflorescence.classification,
+        firingUniformityPct: vRes.firing.uniformityPct,
+        kilnDiagnosis: vRes.firing.diagnosis,
         spectralCentroidHz: aRes.metrics.spectralCentroidHz,
         decayMs: aRes.metrics.decayMs,
         hiLoRatio: aRes.metrics.hiLoRatio,
@@ -464,12 +530,14 @@
     tbody.innerHTML = records
       .map((r) => {
         const bCls = r.classification === 'Class 1' ? 'c1' : r.classification === 'Class 2' ? 'c2' : 'rej';
+        const bowTxt = r.maxBowMm !== undefined ? `${Number(r.maxBowMm).toFixed(1)}mm` : '0.0mm';
+        const saltTxt = r.efflorescencePct !== undefined ? `${Number(r.efflorescencePct).toFixed(0)}%` : '0%';
         return `
           <tr>
             <td><strong>${escapeHtml(r.brickId)}</strong></td>
             <td>${escapeHtml(r.batchLot)}</td>
             <td class="mono-dim">${escapeHtml(r.timestamp)}</td>
-            <td>${escapeHtml(r.visualSource)}<br><span class="mono-dim">${escapeHtml(r.acousticSource)} &bull; ${r.spectralCentroidHz} Hz</span></td>
+            <td>${escapeHtml(r.visualSource)}<br><span class="mono-dim">${escapeHtml(r.acousticSource)} &bull; Bow ${bowTxt} &bull; Salt ${saltTxt}</span></td>
             <td class="mono-dim">${r.visualSeverity.toFixed(1)}</td>
             <td class="mono-dim">${r.acousticSeverity.toFixed(1)}</td>
             <td><strong>${r.combinedSeverity.toFixed(1)}</strong></td>
@@ -513,14 +581,16 @@
   // =========================================================================
   function runQuickScenario(key) {
     const map = {
-      class1: { vis: 'pristine', vLabel: 'Class 1 Pristine', aco: 'crisp' },
-      lighting: { vis: 'lighting', vLabel: 'Uneven Lighting (Good Brick)', aco: 'crisp' },
-      surface_crack: { vis: 'hairline', vLabel: 'Hairline Surface Crack', aco: 'damped' },
-      hidden_crack: { vis: 'hidden_candidate', vLabel: 'Surface Clean (Internal Test)', aco: 'thud' },
-      spall_reject: { vis: 'spall', vLabel: 'Corner Spall & Chip', aco: 'damped' }
+      class1: { vis: 'pristine', vLabel: 'Class 1 Pristine', aco: 'crisp', view: 'boxes' },
+      lighting: { vis: 'lighting', vLabel: 'Uneven Lighting (Good Brick)', aco: 'crisp', view: 'boxes' },
+      surface_crack: { vis: 'hairline', vLabel: 'Hairline Surface Crack', aco: 'damped', view: 'boxes' },
+      hidden_crack: { vis: 'hidden_candidate', vLabel: 'Surface Clean (Internal Test)', aco: 'thud', view: 'boxes' },
+      spall_reject: { vis: 'spall', vLabel: 'Corner Spall & Chip', aco: 'damped', view: 'boxes' },
+      warped_efflorescence: { vis: 'warped_efflorescence', vLabel: 'Sim Warped + Efflorescence', aco: 'damped', view: 'warpage' }
     };
     const cfg = map[key];
     if (!cfg) return;
+    if (cfg.view) setActiveVisionView(cfg.view);
     selectSyntheticBrick(cfg.vis, cfg.vLabel);
     triggerSyntheticAcoustic(cfg.aco, true);
   }
@@ -557,15 +627,18 @@
 
     document.querySelectorAll('.seg-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.seg-tab').forEach((t) => {
-          t.classList.remove('active');
-          t.setAttribute('aria-selected', 'false');
-        });
-        tab.classList.add('active');
-        tab.setAttribute('aria-selected', 'true');
-        state.viewMode = tab.dataset.view;
+        setActiveVisionView(tab.dataset.view);
         renderVisionUI();
       });
+    });
+
+    $('eff-calc-pct').addEventListener('input', (e) => {
+      updateEfflorescenceCalculator(e.target.value, false);
+    });
+    $('btn-eff-sync').addEventListener('click', () => {
+      if (state.visionResult && state.visionResult.efflorescence) {
+        updateEfflorescenceCalculator(state.visionResult.efflorescence.coveragePct, true);
+      }
     });
 
     $('chk-show-ref').addEventListener('change', () => {

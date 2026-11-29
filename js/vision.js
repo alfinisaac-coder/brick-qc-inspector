@@ -3,6 +3,12 @@
 
   const PROC_W = 320;
   const PROC_H = 200;
+  const BRICK_LEN_MM = 230;
+  const BRICK_WID_MM = 110;
+  const NOMINAL_BX = 22;
+  const NOMINAL_BY = 22;
+  const NOMINAL_BW = 276;
+  const NOMINAL_BH = 156;
 
   /**
    * Deterministic PRNG (Mulberry32) so synthetic bricks remain reproducible.
@@ -24,7 +30,7 @@
 
   /**
    * Draws a procedural burnt-clay masonry brick onto a 320x200 offscreen canvas.
-   * Presets: baseline, pristine, lighting, hairline, spall, fracture, hidden_candidate
+   * Presets: baseline, pristine, lighting, hairline, spall, fracture, hidden_candidate, warped_efflorescence
    */
   function generateSyntheticBrick(kind) {
     const canvas = document.createElement('canvas');
@@ -37,36 +43,71 @@
     ctx.fillRect(0, 0, PROC_W, PROC_H);
 
     // Brick body bounds
-    const bx = 22;
-    const by = 22;
-    const bw = 276;
-    const bh = 156;
+    const bx = NOMINAL_BX;
+    const by = NOMINAL_BY;
+    const bw = NOMINAL_BW;
+    const bh = NOMINAL_BH;
+    const isWarped = kind === 'warped_efflorescence';
+
+    function topProfileY(x) {
+      if (!isWarped) return by;
+      const u = Math.max(0, Math.min(1, (x - bx) / bw));
+      return by - 5.2 * Math.sin(Math.PI * u);
+    }
+
+    function botProfileY(x) {
+      if (!isWarped) return by + bh;
+      const u = Math.max(0, Math.min(1, (x - bx) / bw));
+      return by + bh - 3.8 * Math.sin(Math.PI * u);
+    }
+
+    function traceBrickPath(offsetX, offsetY) {
+      ctx.beginPath();
+      if (!isWarped) {
+        ctx.rect(bx + offsetX, by + offsetY, bw, bh);
+        return;
+      }
+      ctx.moveTo(bx + offsetX, topProfileY(bx) + offsetY);
+      for (let x = bx + 4; x <= bx + bw; x += 4) {
+        ctx.lineTo(x + offsetX, topProfileY(x) + offsetY);
+      }
+      ctx.lineTo(bx + bw + offsetX, botProfileY(bx + bw) + offsetY);
+      for (let x = bx + bw - 4; x >= bx; x -= 4) {
+        ctx.lineTo(x + offsetX, botProfileY(x) + offsetY);
+      }
+      ctx.closePath();
+    }
 
     // Subtle drop shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.fillRect(bx + 4, by + 5, bw, bh);
+    traceBrickPath(4, 5);
+    ctx.fill();
 
-    // Base burnt-clay gradient
+    // Base burnt-clay gradient (with kiln hotspot gradient on warped_efflorescence)
     const grad = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
     if (kind === 'lighting') {
       grad.addColorStop(0, '#dc865f');
       grad.addColorStop(0.55, '#b65b38');
       grad.addColorStop(1, '#7c3822');
+    } else if (isWarped) {
+      grad.addColorStop(0, '#78321e');
+      grad.addColorStop(0.42, '#b65b39');
+      grad.addColorStop(0.78, '#cf764c');
+      grad.addColorStop(1, '#984226');
     } else {
       grad.addColorStop(0, '#c0623f');
       grad.addColorStop(0.5, '#b45635');
       grad.addColorStop(1, '#9f472a');
     }
     ctx.fillStyle = grad;
-    ctx.fillRect(bx, by, bw, bh);
+    traceBrickPath(0, 0);
+    ctx.fill();
 
     // Chamfer / beveled outer rim
     ctx.strokeStyle = 'rgba(255, 210, 185, 0.22)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
-    ctx.strokeStyle = 'rgba(42, 16, 10, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(bx, by, bw, bh);
+    ctx.lineWidth = 1.8;
+    traceBrickPath(0, 0);
+    ctx.stroke();
 
     // Recessed frog (indentation) with subtle stamp
     const fx = bx + 54;
@@ -92,8 +133,10 @@
 
     const brightShift = kind === 'lighting' ? 18 : kind === 'pristine' ? 5 : 0;
 
-    for (let y = by + 2; y < by + bh - 2; y++) {
-      for (let x = bx + 2; x < bx + bw - 2; x++) {
+    for (let x = bx + 2; x < bx + bw - 2; x++) {
+      const yMin = Math.ceil(topProfileY(x)) + 2;
+      const yMax = Math.floor(botProfileY(x)) - 2;
+      for (let y = yMin; y < yMax; y++) {
         const idx = (y * PROC_W + x) * 4;
         const grain = (rand() - 0.5) * 14;
         let lightBias = brightShift;
@@ -110,8 +153,10 @@
     }
     ctx.putImageData(img, 0, 0);
 
-    // Inject structural defects for defect presets
-    if (kind === 'hairline') {
+    // Inject structural & chemical defects for defect presets
+    if (isWarped) {
+      drawEfflorescencePatches(ctx, bx, by, bw, bh);
+    } else if (kind === 'hairline') {
       drawJaggedCrack(ctx, 118, 30, 178, 165, 2.0, 2021);
       drawJaggedCrack(ctx, 148, 92, 195, 116, 1.3, 2029);
     } else if (kind === 'spall') {
@@ -192,6 +237,35 @@
     ctx.strokeStyle = '#1f0b06';
     ctx.lineWidth = width;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Renders irregular whitish soluble salt efflorescence crusts onto the clay body.
+   */
+  function drawEfflorescencePatches(ctx, bx, by, bw, bh) {
+    const rand = mulberry32(3495);
+    ctx.save();
+    const clusters = [
+      { cx: bx + 68, cy: by + 48, rx: 38, ry: 22 },
+      { cx: bx + 178, cy: by + 114, rx: 48, ry: 26 },
+      { cx: bx + 225, cy: by + 44, rx: 30, ry: 18 }
+    ];
+    clusters.forEach((c) => {
+      for (let i = 0; i < 42; i++) {
+        const ang = rand() * Math.PI * 2;
+        const rad = Math.sqrt(rand());
+        const px = c.cx + Math.cos(ang) * c.rx * rad;
+        const py = c.cy + Math.sin(ang) * c.ry * rad;
+        const r = 4 + rand() * 9;
+        const alpha = 0.42 + rand() * 0.44;
+        const lum = Math.round(224 + rand() * 24);
+        ctx.fillStyle = `rgba(${lum}, ${lum - 3}, ${lum - 7}, ${alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(px, py, r, r * (0.55 + rand() * 0.5), rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
     ctx.restore();
   }
 
@@ -522,6 +596,11 @@
 
     const visualSeverity = Math.max(0, Math.min(100, Math.round(rawSeverity * 10) / 10));
 
+    const bounds = detectBrickBounds(rawTestImg);
+    const warpage = analyzeWarpage(rawTestImg, bounds);
+    const efflorescence = analyzeEfflorescence(normTestImg, refImg, bounds);
+    const firing = analyzeFiringUniformity(rawTestImg, refImg, bounds);
+
     return {
       width: PROC_W,
       height: PROC_H,
@@ -531,6 +610,10 @@
       diffMap,
       rawMask,
       boxes,
+      bounds,
+      warpage,
+      efflorescence,
+      firing,
       metrics: {
         visualSeverity,
         boxCount: boxes.length,
@@ -541,6 +624,435 @@
         lightingContrastRatio: Math.round((testStats.lumStd / Math.max(1, refStats.lumStd)) * 100) / 100,
         maxBoxAreaRatio
       }
+    };
+  }
+
+  function pixelLum(data, pIdx) {
+    const i = pIdx * 4;
+    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  }
+
+  function medianOf(arr) {
+    const sorted = Array.from(arr).sort((a, b) => a - b);
+    return sorted[sorted.length >> 1] || 0;
+  }
+
+  function movingMedian5(arr) {
+    const out = new Float32Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const win = [];
+      for (let d = -2; d <= 2; d++) {
+        const k = Math.max(0, Math.min(arr.length - 1, i + d));
+        win.push(arr[k]);
+      }
+      out[i] = medianOf(win);
+    }
+    return out;
+  }
+
+  /**
+   * Detects foreground brick body bounds & whether a distinct lab bed exists.
+   */
+  function detectBrickBounds(imgData) {
+    const d = imgData.data;
+    let borderSum = 0;
+    let borderCount = 0;
+    for (let x = 0; x < PROC_W; x++) {
+      borderSum += pixelLum(d, x) + pixelLum(d, (PROC_H - 1) * PROC_W + x);
+      borderCount += 2;
+    }
+    const bgLum = borderSum / borderCount;
+
+    let centerSum = 0;
+    let centerCount = 0;
+    for (let y = 70; y < 130; y += 2) {
+      for (let x = 90; x < 230; x += 2) {
+        centerSum += pixelLum(d, y * PROC_W + x);
+        centerCount++;
+      }
+    }
+    const centerLum = centerSum / Math.max(1, centerCount);
+    const hasLabBed = centerLum > bgLum + 22 && bgLum < 60;
+
+    if (!hasLabBed) {
+      return {
+        hasLabBed: false,
+        bgLum,
+        threshLum: bgLum + 22,
+        x0: NOMINAL_BX,
+        x1: NOMINAL_BX + NOMINAL_BW - 1,
+        y0: NOMINAL_BY,
+        y1: NOMINAL_BY + NOMINAL_BH - 1
+      };
+    }
+
+    const thresh = bgLum + 22;
+    let x0 = NOMINAL_BX;
+    let x1 = NOMINAL_BX + NOMINAL_BW - 1;
+    const midY = PROC_H >> 1;
+    for (let x = 4; x < PROC_W - 4; x++) {
+      if (pixelLum(d, midY * PROC_W + x) > thresh && pixelLum(d, (midY - 12) * PROC_W + x) > thresh) {
+        x0 = x;
+        break;
+      }
+    }
+    for (let x = PROC_W - 5; x > x0 + 40; x--) {
+      if (pixelLum(d, midY * PROC_W + x) > thresh && pixelLum(d, (midY - 12) * PROC_W + x) > thresh) {
+        x1 = x;
+        break;
+      }
+    }
+
+    return {
+      hasLabBed: true,
+      bgLum,
+      threshLum: thresh,
+      x0,
+      x1,
+      y0: NOMINAL_BY,
+      y1: NOMINAL_BY + NOMINAL_BH - 1
+    };
+  }
+
+  /**
+   * Visual Warpage & Flatness Deviation Check (IS 3495 / ASTM C67)
+   * Calibrated to a 230 mm x 110 mm modular brick.
+   */
+  function analyzeWarpage(imgData, bounds) {
+    const d = imgData.data;
+    const xStart = Math.max(4, bounds.x0 + 8);
+    const xEnd = Math.min(PROC_W - 5, bounds.x1 - 8);
+    const len = Math.max(12, xEnd - xStart + 1);
+    const rawTop = new Float32Array(len);
+    const rawBot = new Float32Array(len);
+    const thresh = bounds.threshLum;
+
+    for (let i = 0; i < len; i++) {
+      const x = xStart + i;
+      if (bounds.hasLabBed) {
+        let topY = bounds.y0;
+        for (let y = 3; y < PROC_H * 0.45; y++) {
+          const l0 = pixelLum(d, (y - 1) * PROC_W + x);
+          const l1 = pixelLum(d, y * PROC_W + x);
+          const l2 = pixelLum(d, (y + 1) * PROC_W + x);
+          if (l1 > thresh && l2 > thresh) {
+            const frac = (thresh - l0) / Math.max(1, l1 - l0);
+            topY = (y - 1) + Math.max(0, Math.min(1, frac));
+            break;
+          }
+        }
+        let botY = bounds.y1;
+        for (let y = PROC_H - 4; y > PROC_H * 0.55; y--) {
+          const l0 = pixelLum(d, (y + 1) * PROC_W + x);
+          const l1 = pixelLum(d, y * PROC_W + x);
+          const l2 = pixelLum(d, (y - 1) * PROC_W + x);
+          if (l1 > thresh && l2 > thresh) {
+            const frac = (thresh - l0) / Math.max(1, l1 - l0);
+            botY = (y + 1) - Math.max(0, Math.min(1, frac));
+            break;
+          }
+        }
+        rawTop[i] = topY;
+        rawBot[i] = botY;
+      } else {
+        // Full-bleed image fallback: strongest vertical edge gradient in top/bottom bands
+        let bestTopY = 18;
+        let bestTopG = -1;
+        for (let y = 5; y < 46; y++) {
+          const g = Math.abs(pixelLum(d, (y + 1) * PROC_W + x) - pixelLum(d, (y - 1) * PROC_W + x));
+          if (g > bestTopG) { bestTopG = g; bestTopY = y; }
+        }
+        let bestBotY = PROC_H - 18;
+        let bestBotG = -1;
+        for (let y = PROC_H - 46; y < PROC_H - 5; y++) {
+          const g = Math.abs(pixelLum(d, (y + 1) * PROC_W + x) - pixelLum(d, (y - 1) * PROC_W + x));
+          if (g > bestBotG) { bestBotG = g; bestBotY = y; }
+        }
+        rawTop[i] = bestTopY;
+        rawBot[i] = bestBotY;
+      }
+    }
+
+    const topY = movingMedian5(rawTop);
+    const botY = movingMedian5(rawBot);
+
+    // Straight endpoint datum lines anchored via 5-sample endpoint medians
+    const topL = medianOf(topY.subarray(0, 5));
+    const topR = medianOf(topY.subarray(len - 5));
+    const botL = medianOf(botY.subarray(0, 5));
+    const botR = medianOf(botY.subarray(len - 5));
+
+    const mmPerPx = BRICK_LEN_MM / Math.max(1, bounds.x1 - bounds.x0);
+    const topDatum = new Float32Array(len);
+    const botDatum = new Float32Array(len);
+
+    let maxTopDevPx = 0;
+    let maxTopIdx = 0;
+    let maxBotDevPx = 0;
+    let maxBotIdx = 0;
+
+    for (let i = 0; i < len; i++) {
+      const u = i / Math.max(1, len - 1);
+      topDatum[i] = topL + (topR - topL) * u;
+      botDatum[i] = botL + (botR - botL) * u;
+
+      const dt = Math.abs(topY[i] - topDatum[i]);
+      const db = Math.abs(botY[i] - botDatum[i]);
+      if (dt > maxTopDevPx) { maxTopDevPx = dt; maxTopIdx = i; }
+      if (db > maxBotDevPx) { maxBotDevPx = db; maxBotIdx = i; }
+    }
+
+    const useTop = maxTopDevPx >= maxBotDevPx;
+    const maxPx = useTop ? maxTopDevPx : maxBotDevPx;
+    const maxBowMm = Math.round(maxPx * mmPerPx * 100) / 100;
+
+    let status = 'Pass';
+    let level = 'ok';
+    if (maxBowMm > 3.5) {
+      status = 'Reject';
+      level = 'danger';
+    } else if (maxBowMm > 2.0) {
+      status = 'Warning';
+      level = 'warn';
+    }
+
+    return {
+      xStart,
+      xEnd,
+      topY,
+      botY,
+      topDatum,
+      botDatum,
+      mmPerPx,
+      brickDimsMm: `${BRICK_LEN_MM} x ${BRICK_WID_MM} mm`,
+      maxBowMm,
+      topBowMm: Math.round(maxTopDevPx * mmPerPx * 100) / 100,
+      botBowMm: Math.round(maxBotDevPx * mmPerPx * 100) / 100,
+      worstEdge: useTop ? 'Top Edge' : 'Bottom Edge',
+      worstPoint: {
+        x: xStart + (useTop ? maxTopIdx : maxBotIdx),
+        edgeY: useTop ? topY[maxTopIdx] : botY[maxBotIdx],
+        datumY: useTop ? topDatum[maxTopIdx] : botDatum[maxBotIdx]
+      },
+      status,
+      level
+    };
+  }
+
+  /**
+   * Visual Efflorescence Salt Coverage % (IS 3495 Part 3)
+   * Segments whitish soluble salt deposits using high-luminance + low-saturation thresholding.
+   */
+  function analyzeEfflorescence(testImg, refImg, bounds) {
+    const td = testImg.data;
+    const rd = refImg.data;
+    const saltMask = new Uint8Array(PROC_W * PROC_H);
+
+    // Reference clay body mean luminance & saturation
+    let refLumSum = 0;
+    let refSatSum = 0;
+    let refCount = 0;
+    for (let y = bounds.y0 + 4; y <= bounds.y1 - 4; y++) {
+      for (let x = bounds.x0 + 4; x <= bounds.x1 - 4; x++) {
+        const i = (y * PROC_W + x) * 4;
+        const r = rd[i], g = rd[i + 1], b = rd[i + 2];
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        refLumSum += 0.299 * r + 0.587 * g + 0.114 * b;
+        refSatSum += mx > 0 ? (mx - mn) / mx : 0;
+        refCount++;
+      }
+    }
+    const refClayLum = refLumSum / Math.max(1, refCount);
+    const refClaySat = refSatSum / Math.max(1, refCount);
+
+    const lumThresh = Math.max(158, refClayLum + 32);
+    const satThresh = Math.min(0.26, Math.max(0.16, refClaySat * 0.55));
+
+    let bodyPixels = 0;
+    let saltPixels = 0;
+
+    for (let y = 4; y < PROC_H - 4; y++) {
+      for (let x = 4; x < PROC_W - 4; x++) {
+        const p = y * PROC_W + x;
+        const i = p * 4;
+        const r = td[i], g = td[i + 1], b = td[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        const inBrick = bounds.hasLabBed
+          ? lum > bounds.threshLum && x >= bounds.x0 && x <= bounds.x1
+          : x >= bounds.x0 && x <= bounds.x1 && y >= bounds.y0 && y <= bounds.y1;
+        if (!inBrick) continue;
+
+        bodyPixels++;
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const sat = mx > 0 ? (mx - mn) / mx : 0;
+
+        if (lum >= lumThresh && sat <= satThresh && mn >= 135) {
+          saltMask[p] = 1;
+          saltPixels++;
+        }
+      }
+    }
+
+    const rawPct = (saltPixels / Math.max(1, bodyPixels)) * 100;
+    const coveragePct = rawPct < 0.3 ? 0 : Math.round(rawPct * 10) / 10;
+
+    let classification = 'Nil';
+    let level = 'ok';
+    if (coveragePct > 50) {
+      classification = 'Heavy';
+      level = 'danger';
+    } else if (coveragePct >= 10) {
+      classification = 'Moderate';
+      level = 'warn';
+    } else if (coveragePct > 0) {
+      classification = 'Slight';
+      level = 'ok';
+    }
+
+    return {
+      saltMask,
+      saltPixels,
+      bodyPixels,
+      coveragePct,
+      classification,
+      level,
+      lumThresh: Math.round(lumThresh),
+      satThresh: Math.round(satThresh * 100) / 100
+    };
+  }
+
+  /**
+   * Converts sRGB (0-255) to CIE L*a*b* (D65 reference white).
+   */
+  function rgbToLab(r, g, b) {
+    function lin(c) {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+    const rl = lin(r), gl = lin(g), bl = lin(b);
+    const x = (rl * 0.4124 + gl * 0.3576 + bl * 0.1805) / 0.95047;
+    const y = (rl * 0.2126 + gl * 0.7152 + bl * 0.0722) / 1.00000;
+    const z = (rl * 0.0193 + gl * 0.1192 + bl * 0.9505) / 1.08883;
+
+    function f(t) {
+      return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+    }
+    const fx = f(x), fy = f(y), fz = f(z);
+    return {
+      L: 116 * fy - 16,
+      a: 500 * (fx - fy),
+      b: 200 * (fy - fz)
+    };
+  }
+
+  /**
+   * Color & Kiln Firing Uniformity Test (CIE L*a*b* Delta-E) across a 4x2 spatial grid.
+   */
+  function analyzeFiringUniformity(rawTestImg, refImg, bounds) {
+    const td = rawTestImg.data;
+    const rd = refImg.data;
+    const cols = 4;
+    const rows = 2;
+    const bx = bounds.x0 + 4;
+    const by = bounds.y0 + 4;
+    const bw = Math.max(40, bounds.x1 - bounds.x0 - 8);
+    const bh = Math.max(30, bounds.y1 - bounds.y0 - 8);
+    const cellW = bw / cols;
+    const cellH = bh / rows;
+
+    const zones = [];
+    let sumDeltaE = 0;
+    let sumDeltaL = 0;
+    let minDE = Infinity;
+    let maxDE = 0;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const zx = Math.round(bx + c * cellW);
+        const zy = Math.round(by + r * cellH);
+        const zw = Math.round(cellW);
+        const zh = Math.round(cellH);
+
+        let tR = 0, tG = 0, tB = 0;
+        let rR = 0, rG = 0, rB = 0;
+        let cnt = 0;
+
+        for (let y = zy + 2; y < zy + zh - 2; y += 2) {
+          for (let x = zx + 2; x < zx + zw - 2; x += 2) {
+            const idx = (y * PROC_W + x) * 4;
+            tR += td[idx]; tG += td[idx + 1]; tB += td[idx + 2];
+            rR += rd[idx]; rG += rd[idx + 1]; rB += rd[idx + 2];
+            cnt++;
+          }
+        }
+
+        const n = Math.max(1, cnt);
+        const testLab = rgbToLab(tR / n, tG / n, tB / n);
+        const refLab = rgbToLab(rR / n, rG / n, rB / n);
+        const dL = testLab.L - refLab.L;
+        const da = testLab.a - refLab.a;
+        const db = testLab.b - refLab.b;
+        const deltaE = Math.sqrt(dL * dL + da * da + db * db);
+
+        zones.push({
+          id: zones.length + 1,
+          row: r,
+          col: c,
+          x: zx,
+          y: zy,
+          w: zw,
+          h: zh,
+          L: Math.round(testLab.L * 10) / 10,
+          dL: Math.round(dL * 10) / 10,
+          deltaE: Math.round(deltaE * 10) / 10
+        });
+
+        sumDeltaE += deltaE;
+        sumDeltaL += dL;
+        if (deltaE < minDE) minDE = deltaE;
+        if (deltaE > maxDE) maxDE = deltaE;
+      }
+    }
+
+    const meanDeltaE = sumDeltaE / zones.length;
+    const meanDeltaL = sumDeltaL / zones.length;
+    const zoneSpread = maxDE - minDE;
+    const uniformityPct = Math.max(
+      0,
+      Math.min(100, Math.round((100 - meanDeltaE * 1.85 - zoneSpread * 1.15) * 10) / 10)
+    );
+
+    let diagnosis = 'Uniformly Fired';
+    let level = 'ok';
+    if (meanDeltaE < 7.5 && zoneSpread < 6.5) {
+      diagnosis = 'Uniformly Fired';
+      level = 'ok';
+    } else if (zoneSpread >= 6.5) {
+      diagnosis = 'Uneven Kiln Hotspots';
+      level = zoneSpread >= 13 ? 'danger' : 'warn';
+    } else if (meanDeltaL >= 5.5) {
+      diagnosis = 'Under-Fired / Chalky';
+      level = 'warn';
+    } else if (meanDeltaL <= -5.5) {
+      diagnosis = 'Over-Fired / Vitrified';
+      level = 'warn';
+    } else {
+      diagnosis = 'Uneven Kiln Hotspots';
+      level = 'warn';
+    }
+
+    return {
+      grid: { cols, rows },
+      zones,
+      meanDeltaE: Math.round(meanDeltaE * 10) / 10,
+      maxDeltaE: Math.round(maxDE * 10) / 10,
+      zoneSpread: Math.round(zoneSpread * 10) / 10,
+      uniformityPct,
+      diagnosis,
+      level
     };
   }
 
@@ -566,7 +1078,7 @@
   }
 
   /**
-   * Renders selected Module 01 view ('boxes' | 'heatmap' | 'raw') onto display canvas.
+   * Renders selected Module 01 view ('boxes' | 'heatmap' | 'warpage' | 'salt' | 'firing' | 'raw') onto display canvas.
    */
   function renderVisionView(canvas, analysis, viewMode) {
     const ctx = canvas.getContext('2d');
@@ -575,8 +1087,28 @@
     off.height = PROC_H;
     const octx = off.getContext('2d');
 
-    if (viewMode === 'raw') {
+    if (viewMode === 'raw' || viewMode === 'warpage' || viewMode === 'firing') {
       octx.putImageData(analysis.rawTestImg, 0, 0);
+    } else if (viewMode === 'salt') {
+      const overlay = new ImageData(
+        new Uint8ClampedArray(analysis.normTestImg.data),
+        PROC_W,
+        PROC_H
+      );
+      const d = overlay.data;
+      const saltMask = analysis.efflorescence.saltMask;
+      for (let p = 0, i = 0; p < saltMask.length; p++, i += 4) {
+        if (saltMask[p]) {
+          d[i] = 72;
+          d[i + 1] = 238;
+          d[i + 2] = 255;
+        } else {
+          d[i] = clampByte(d[i] * 0.62);
+          d[i + 1] = clampByte(d[i + 1] * 0.62);
+          d[i + 2] = clampByte(d[i + 2] * 0.62);
+        }
+      }
+      octx.putImageData(overlay, 0, 0);
     } else if (viewMode === 'heatmap') {
       const heatImg = new ImageData(PROC_W, PROC_H);
       const dst = heatImg.data;
@@ -615,11 +1147,11 @@
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
 
+    const sx = canvas.width / PROC_W;
+    const sy = canvas.height / PROC_H;
+
     // Draw crisp vector bounding boxes in 'boxes' mode
     if (viewMode === 'boxes' && analysis.boxes.length > 0) {
-      const sx = canvas.width / PROC_W;
-      const sy = canvas.height / PROC_H;
-
       analysis.boxes.forEach((b) => {
         const rx = b.x * sx;
         const ry = b.y * sy;
@@ -647,7 +1179,163 @@
         ctx.fillText(tag, rx + 5, ty + 12);
         ctx.restore();
       });
+    } else if (viewMode === 'warpage') {
+      renderWarpageOverlay(ctx, analysis.warpage, sx, sy, canvas.width);
+    } else if (viewMode === 'salt') {
+      const eff = analysis.efflorescence;
+      const badgeColor = eff.level === 'danger' ? '#ff6e68' : eff.level === 'warn' ? '#f3c458' : '#56e6ff';
+      drawCanvasHudBadge(
+        ctx,
+        12,
+        12,
+        `SALT MASK (IS 3495 Pt.3): ${eff.coveragePct.toFixed(1)}% \u2022 ${eff.classification.toUpperCase()}`,
+        badgeColor
+      );
+    } else if (viewMode === 'firing') {
+      renderFiringOverlay(ctx, analysis.firing, sx, sy);
     }
+  }
+
+  function drawCanvasHudBadge(ctx, x, y, text, color) {
+    ctx.save();
+    ctx.font = 'bold 11px monospace';
+    const w = ctx.measureText(text).width + 16;
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.9)';
+    ctx.fillRect(x, y, w, 22);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, y, w, 22);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x + 8, y + 15);
+    ctx.restore();
+  }
+
+  function renderWarpageOverlay(ctx, warp, sx, sy, canvasW) {
+    ctx.save();
+    const len = warp.topY.length;
+
+    // 1. Ideal straight endpoint datum lines (top & bottom)
+    ctx.strokeStyle = '#56d4dd';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(warp.xStart * sx, warp.topDatum[0] * sy);
+    ctx.lineTo(warp.xEnd * sx, warp.topDatum[len - 1] * sy);
+    ctx.moveTo(warp.xStart * sx, warp.botDatum[0] * sy);
+    ctx.lineTo(warp.xEnd * sx, warp.botDatum[len - 1] * sy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2. Detected longitudinal edge contours
+    const edgeColor = warp.level === 'danger' ? '#ff5c57' : warp.level === 'warn' ? '#f2b830' : '#4cd964';
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = 2.4;
+
+    ctx.beginPath();
+    for (let i = 0; i < len; i++) {
+      const px = (warp.xStart + i) * sx;
+      const py = warp.topY[i] * sy;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let i = 0; i < len; i++) {
+      const px = (warp.xStart + i) * sx;
+      const py = warp.botY[i] * sy;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // 3. Max deflection indicator caliper & marker
+    const wx = warp.worstPoint.x * sx;
+    const wyEdge = warp.worstPoint.edgeY * sy;
+    const wyDatum = warp.worstPoint.datumY * sy;
+
+    ctx.strokeStyle = '#fcf697';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(wx, wyDatum);
+    ctx.lineTo(wx, wyEdge);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fcf697';
+    ctx.beginPath();
+    ctx.arc(wx, wyEdge, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(wx, wyDatum, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Callout near max deflection
+    const label = `MAX BOW: ${warp.maxBowMm.toFixed(2)} mm (${warp.worstEdge})`;
+    ctx.font = 'bold 11px monospace';
+    const tw = ctx.measureText(label).width + 12;
+    const lx = Math.min(canvasW - tw - 10, Math.max(10, wx - tw / 2));
+    const ly = wyEdge < 100 ? Math.max(40, wyEdge + 12) : Math.min(365, wyEdge - 28);
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.92)';
+    ctx.fillRect(lx, ly, tw, 18);
+    ctx.strokeStyle = '#fcf697';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(lx, ly, tw, 18);
+    ctx.fillStyle = '#fcf697';
+    ctx.fillText(label, lx + 6, ly + 13);
+
+    drawCanvasHudBadge(
+      ctx,
+      12,
+      12,
+      `WARPAGE (${warp.brickDimsMm}): ${warp.maxBowMm.toFixed(2)} mm \u2022 ${warp.status.toUpperCase()}`,
+      edgeColor
+    );
+    ctx.restore();
+  }
+
+  function renderFiringOverlay(ctx, firing, sx, sy) {
+    ctx.save();
+    firing.zones.forEach((z) => {
+      const rx = z.x * sx;
+      const ry = z.y * sy;
+      const rw = z.w * sx;
+      const rh = z.h * sy;
+
+      let color = '#4cd964';
+      let fill = 'rgba(46, 160, 67, 0.14)';
+      if (z.deltaE >= 13) {
+        color = '#ff5c57';
+        fill = 'rgba(248, 81, 73, 0.24)';
+      } else if (z.deltaE >= 7.5) {
+        color = '#f2b830';
+        fill = 'rgba(210, 153, 34, 0.20)';
+      }
+
+      ctx.fillStyle = fill;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(rx, ry, rw, rh);
+
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.78)';
+      ctx.fillRect(rx + 4, ry + 4, rw - 8, 30);
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = color;
+      ctx.fillText(`Z${z.id} \u0394E:${z.deltaE.toFixed(1)}`, rx + 8, ry + 17);
+      ctx.fillStyle = '#c9d6e5';
+      ctx.font = '10px monospace';
+      ctx.fillText(`L*:${z.L.toFixed(0)} (\u0394${z.dL >= 0 ? '+' : ''}${z.dL.toFixed(1)})`, rx + 8, ry + 30);
+    });
+
+    const hudColor = firing.level === 'danger' ? '#ff6e68' : firing.level === 'warn' ? '#f3c458' : '#6ce583';
+    drawCanvasHudBadge(
+      ctx,
+      12,
+      12,
+      `FIRING UNIFORMITY: ${firing.uniformityPct.toFixed(1)}% \u2022 ${firing.diagnosis.toUpperCase()}`,
+      hudColor
+    );
+    ctx.restore();
   }
 
   function renderImageDataToCanvas(canvas, imgData) {
